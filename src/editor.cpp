@@ -884,7 +884,7 @@ void Editor::drawPreview() {
     if (ui.button("<", bPrev)) seek(playhead - 1.0 / proj.fps);
     if (ui.button(" ", bPlay, true, playing, (void*)1)) togglePlay();
     if (playing && playRate != 1) {   // J/L shuttle speed next to the play button
-        char rb[16];
+        char rb[32];
         snprintf(rb, sizeof(rb), "%s %gx", playRate < 0 ? "<<" : ">>", std::fabs(playRate));
         ui.text(rb, bPlay.x - 160, by + (bh - ui.lineH()) / 2, theme::accent2);
     }
@@ -1482,7 +1482,7 @@ void Editor::drawTimeline() {
 // Right-click menu. Sections: Clipe (only over a clip) and Frame (the frame under the playhead).
 void Editor::drawContextMenu() {
     Input& in = *ui.in;
-    const float mw = 250, itemH = 26, headH = 24, pad = 5;
+    const float itemH = 26, headH = 24, pad = 5;
     const Clip* mc = menuClip ? proj.find(menuClip) : nullptr;
     bool clip = mc != nullptr;
     Media* mm = mc ? store.get(mc->mediaId) : nullptr;
@@ -1491,6 +1491,30 @@ void Editor::drawContextMenu() {
     bool speedRow = mm && mm->kind != MediaKind::Image && mc->hold <= 0;
     bool videoClip = mm && mm->hasVideo && (mc->streams & kVideo) && mm->kind != MediaKind::Image && mc->hold <= 0;
     int clipItems = 3 + (canUnlink ? 1 : 0) + (prevC ? 1 : 0) + (videoClip ? 2 : 0);
+    bool hasMk = false;
+    for (double mk : proj.markers) if (std::fabs(mk - proj.snapFrame(playhead)) < 0.5 / proj.fps) hasMk = true;
+    std::string tc = timecode(playhead, proj.fps);
+    // Labels as drawn below; the width comes from the font, which differs per system (Segoe UI, Ubuntu, Noto...)
+    struct Row { const char* label; const char* key; bool show; };
+    const Row rows[] = {
+        {"Dividir no playhead", "S", clip},
+        {"Excluir", "Del", clip},
+        {"Excluir e fechar o buraco", "Shift+Del", clip},
+        {"Congelar frame no playhead (2 s)", nullptr, videoClip},
+        {mc && mc->reverse ? "Desinverter" : "Inverter (tocar ao contrário)", nullptr, videoClip},
+        {"Separar áudio do vídeo", nullptr, canUnlink},
+        {mc && mc->xfade > 0 ? "Remover transição" : "Transição com o anterior (0,5 s)", nullptr, prevC != nullptr},
+        {"Exportar frame (PNG/JPG)...", nullptr, true},
+        {hasMk ? "Remover marcador" : "Adicionar marcador", "M", true},
+    };
+    const float keyGap = 20, chipPad = 10;
+    float mw = 250;
+    for (auto& r : rows)
+        if (r.show) mw = std::max(mw, 8 + 16 + ui.textW(r.label) + (r.key ? keyGap + ui.textW(r.key) : 0) + 10);
+    mw = std::max(mw, 24 + ui.textW("Frame") + keyGap + ui.textW(tc.c_str()));
+    const float chipLabelW = std::max(104.f, 20 + ui.textW("Velocidade") + 12), chipMinW = ui.textW("0.25") + chipPad;
+    if (speedRow) mw = std::max(mw, chipLabelW + 8 + 4 * 3 + 5 * chipMinW);
+    mw = std::ceil(mw);
     float h = pad * 2 + headH + 2 * itemH + (clip ? headH + clipItems * itemH + (speedRow ? itemH + 4 : 0) + 7 : 0);
     float x = std::min(menuX, W - mw - 4), y = std::min(menuY, H - h - 4);
     menuRect = {x, y, mw, h};
@@ -1509,7 +1533,8 @@ void Editor::drawContextMenu() {
         cy += itemH;
         bool over = enabled && ui.hovered(r);
         if (over) ui.rect(r, theme::btnHot);
-        ui.label(label, {r.x + 16, r.y, r.w - 70, r.h}, enabled ? theme::text : theme::dim);
+        float labelW = r.w - 16 - 10 - (key ? keyGap + ui.textW(key) : 0);
+        ui.label(label, {r.x + 16, r.y, labelW, r.h}, enabled ? theme::text : theme::dim);
         if (key) ui.text(key, r.r() - 10, r.y + (r.h - ui.lineH()) / 2, theme::dim, 2);
         return over && in.released[0];
     };
@@ -1526,12 +1551,12 @@ void Editor::drawContextMenu() {
         if (speedRow) {   // speed chips
             static const double sp[] = {0.25, 0.5, 1, 2, 4};
             ui.text("Velocidade", x + 20, cy + (itemH - ui.lineH()) / 2, theme::text);
-            float chipX = x + 104, chipW = (mw - 104 - 8 - 4 * 3) / 5;
+            float chipX = x + chipLabelW, chipW = (mw - chipLabelW - 8 - 4 * 3) / 5;
             for (int i = 0; i < 5; i++) {
                 Rect cr{chipX + i * (chipW + 3), cy + 2, chipW, itemH - 4};
                 bool on = std::fabs(mc->speed - sp[i]) < 1e-6, over = ui.hovered(cr);
                 ui.rect(cr, on ? theme::accent : (over ? theme::btnHot : theme::btn));
-                char l[8];
+                char l[16];
                 snprintf(l, sizeof(l), "%g", sp[i]);
                 ui.label(l, cr, on ? rgb(0x101010) : theme::text, 1);
                 if (over && in.released[0]) pick = 10 + i;
@@ -1542,11 +1567,8 @@ void Editor::drawContextMenu() {
         ui.rect({x + 8, cy, mw - 16, 1}, theme::line);
         cy += 4;
     }
-    std::string tc = timecode(playhead, proj.fps);
     header("Frame", tc.c_str());
     if (item("Exportar frame (PNG/JPG)...", nullptr, !proj.clips.empty())) pick = 4;
-    bool hasMk = false;
-    for (double mk : proj.markers) if (std::fabs(mk - proj.snapFrame(playhead)) < 0.5 / proj.fps) hasMk = true;
     if (item(hasMk ? "Remover marcador" : "Adicionar marcador", "M", true)) pick = 7;
     if (!pick) return;
     menuOpen = false;
