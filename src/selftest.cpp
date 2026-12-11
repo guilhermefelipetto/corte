@@ -702,7 +702,7 @@ int selftest(const std::wstring& mediaDir, const std::wstring& outDir) {
         ed->frame(in, &rt, 1600, 900, 1.0f);
         // the project panel's export section runs the size estimate in the background, frame by frame
         double w0 = nowSec(), worstUi = 0;
-        while (ed->est.working() && nowSec() - w0 < 15) {
+        while (ed->est.working() && nowSec() - w0 < (gNoPerf ? 240 : 15)) {
             double f0 = nowSec();
             ed->frame(in, &rt, 1600, 900, 1.0f);
             worstUi = std::max(worstUi, nowSec() - f0);
