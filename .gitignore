@@ -1,0 +1,16 @@
+# builds
+/build/
+/build_gl/
+/corte.exe
+/corte_*.exe
+*.obj
+*.pdb
+*.ilk
+/AppDir/
+*.AppImage
+# runtime
+corte.log
+# test media and outputs (tests/make_media.* regenerates the media)
+/tests/media/
+/tests/out*/
+/tests/bench/

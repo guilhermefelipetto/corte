@@ -1,0 +1,92 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (Direct3D 11 + Media Foundation)
+        shell: cmd
+        run: build.bat
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force corte-windows | Out-Null
+          Copy-Item corte.exe, README.md, LICENSE -Destination corte-windows -ErrorAction SilentlyContinue
+          Copy-Item effects -Destination corte-windows -Recurse
+          Compress-Archive -Path corte-windows/* -DestinationPath corte-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corte-windows
+          path: corte-windows-x64.zip
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config libsdl2-dev libavformat-dev libavcodec-dev \
+            libavutil-dev libswresample-dev libswscale-dev libfreetype-dev ffmpeg xvfb libgl1-mesa-dri \
+            fonts-dejavu-core file
+      - name: Build (SDL2 + OpenGL + FFmpeg)
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build -j"$(nproc)"
+      - name: Selftest (software OpenGL, no GPU: timing limits are informational)
+        run: |
+          tests/make_media.sh
+          set +e
+          CORTE_NO_PERF=1 xvfb-run -a -s "-screen 0 1920x1080x24" ./build/corte --selftest tests/media tests/out
+          rc=$?
+          cat tests/out/selftest.log
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest-linux
+          path: tests/out/
+      - name: AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          LDAI_OUTPUT: Corte-x86_64.AppImage
+        run: |
+          DESTDIR="$PWD/AppDir" cmake --install build
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir \
+            --desktop-file AppDir/usr/share/applications/corte.desktop \
+            --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/corte.png \
+            --output appimage
+          ls -la Corte-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corte-linux
+          path: Corte-x86_64.AppImage
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: corte-*
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/corte-windows-x64.zip
+            dist/Corte-x86_64.AppImage
+          generate_release_notes: true
