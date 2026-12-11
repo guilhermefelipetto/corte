@@ -49,7 +49,7 @@ jobs:
           }
       - name: "Selftest (software OpenGL, no GPU, timing limits informational)"
         run: |
-          tests/make_media.sh
+          bash tests/make_media.sh
           set +e
           CORTE_NO_PERF=1 xvfb-run -a -s "-screen 0 1920x1080x24" ./build/corte --selftest tests/media tests/out
           rc=$?
