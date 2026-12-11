@@ -39,8 +39,14 @@ jobs:
             fonts-dejavu-core file
       - name: Build (SDL2 + OpenGL + FFmpeg)
         run: |
+          set -o pipefail
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
-          cmake --build build -j"$(nproc)"
+          # compiler errors also go out as one annotation (readable without signing in)
+          cmake --build build -j"$(nproc)" 2>&1 | tee build.log || {
+            msg=$(grep -E "error|Error" build.log | head -60 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=build::$msg"
+            exit 1
+          }
       - name: "Selftest (software OpenGL, no GPU, timing limits informational)"
         run: |
           tests/make_media.sh
@@ -48,6 +54,8 @@ jobs:
           CORTE_NO_PERF=1 xvfb-run -a -s "-screen 0 1920x1080x24" ./build/corte --selftest tests/media tests/out
           rc=$?
           cat tests/out/selftest.log
+          msg=$(grep -E "FALHA|RESULTADO|falhou|erro" tests/out/selftest.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          if [ $rc -ne 0 ]; then echo "::error title=selftest::rc=$rc%0A$msg"; else echo "::notice title=selftest::$msg"; fi
           exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
