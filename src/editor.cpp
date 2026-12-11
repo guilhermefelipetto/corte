@@ -31,30 +31,61 @@ bool Editor::init(Gpu& g, HWND wnd, std::string& err) {
     return true;
 }
 
-// effects/ next to the exe (or one folder up: dev builds in build_*/). Where the exe's folder can't be written
-// (Linux AppImage, /usr), the shipped effects are copied once to the user's data folder and loaded from there.
+// The shipped effects: effects/ next to the exe, one folder up (dev builds in build_*/), or share/corte/effects
+// (Linux install / AppImage). On Windows they are loaded from there. Elsewhere the exe's folder can't be written,
+// so they are copied to the user's data folder and loaded from it: each shipped file is copied once, when it first
+// shows up (new effects of a new version arrive too), and never again, so edits and deletions stick.
 std::wstring effectsFolder() {
-    std::wstring shipped = exeDir() + plat::kSep + L"effects";
-    if (!plat::isDir(shipped)) {
-        std::wstring up = exeDir() + plat::kSep + L".." + plat::kSep + L"effects";
-        if (plat::isDir(up)) shipped = up;
-    }
+    const std::wstring dir = exeDir() + plat::kSep, up = L".." + std::wstring(1, plat::kSep);
+    std::wstring shipped;
+    for (const std::wstring& c : {dir + L"effects", dir + up + L"effects", dir + up + L"share" + plat::kSep + L"corte" + plat::kSep + L"effects"})
+        if (plat::isDir(c)) { shipped = c; break; }
 #ifdef _WIN32
-    return shipped;
+    return shipped.empty() ? dir + L"effects" : shipped;
 #else
     std::wstring user = plat::appDataDir() + plat::kSep + L"effects";
-    if (!plat::isDir(user)) {
-        plat::makeDir(user);
-        for (auto& f : plat::list(shipped, L".hlsl")) {
-            FILE* in = plat::open(shipped + plat::kSep + f.name, "rb");
-            FILE* out = plat::open(user + plat::kSep + f.name, "wb");
-            char buf[4096];
-            size_t n;
-            while (in && out && (n = fread(buf, 1, sizeof buf, in)) > 0) fwrite(buf, 1, n, out);
-            if (in) fclose(in);
-            if (out) fclose(out);
+    bool fresh = !plat::isDir(user);
+    if (fresh) plat::makeDir(user);
+    // names already handed out; a folder from before this list existed counts its current files as handed out
+    std::wstring listPath = user + plat::kSep + L".copiados";
+    std::vector<std::string> done;
+    if (FILE* f = plat::open(listPath, "rb")) {
+        char line[512];
+        while (fgets(line, sizeof line, f)) {
+            std::string n = line;
+            while (!n.empty() && (n.back() == '\n' || n.back() == '\r')) n.pop_back();
+            if (!n.empty()) done.push_back(n);
         }
+        fclose(f);
+    } else if (!fresh) {
+        for (auto& e : plat::list(user, L".hlsl")) done.push_back(narrow(e.name));
     }
+    bool changed = !fresh && !plat::exists(listPath);
+    if (!shipped.empty())
+        for (auto& e : plat::list(shipped, L".hlsl")) {
+            std::string n = narrow(e.name);
+            if (std::find(done.begin(), done.end(), n) != done.end()) continue;
+            std::wstring to = user + plat::kSep + e.name;
+            if (!plat::exists(to)) {
+                FILE* in = plat::open(shipped + plat::kSep + e.name, "rb");
+                FILE* out = in ? plat::open(to, "wb") : nullptr;
+                bool ok = in && out;
+                char buf[4096];
+                size_t k;
+                while (ok && (k = fread(buf, 1, sizeof buf, in)) > 0) ok = fwrite(buf, 1, k, out) == k;
+                if (in) fclose(in);
+                if (out && fclose(out) != 0) ok = false;
+                if (!ok) { plat::removeFile(to); logf("efeito %s: copia falhou", n.c_str()); continue; }
+                logf("efeito novo copiado: %s", n.c_str());
+            }
+            done.push_back(n);
+            changed = true;
+        }
+    if (changed)
+        if (FILE* f = plat::open(listPath, "wb")) {
+            for (auto& n : done) fprintf(f, "%s\n", n.c_str());
+            fclose(f);
+        }
     return user;
 #endif
 }
