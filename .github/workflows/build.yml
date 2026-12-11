@@ -41,7 +41,7 @@ jobs:
         run: |
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
           cmake --build build -j"$(nproc)"
-      - name: Selftest (software OpenGL, no GPU: timing limits are informational)
+      - name: "Selftest (software OpenGL, no GPU, timing limits informational)"
         run: |
           tests/make_media.sh
           set +e

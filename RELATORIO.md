@@ -1,5 +1,22 @@
 # Corte: relatório
 
+## 2026-12-11, sessão 11: versão Linux (Ubuntu 24.04) + GitHub
+
+- **Código separado em comum + plataforma.** `src/` é igual nos dois sistemas (editor, timeline, motor,
+  exportação, testes). `src/win/` é o que já existia (Direct3D 11, Media Foundation, NVENC, XAudio2),
+  sem mudar comportamento: selftest 65/65 e mesmos números. `src/sdl/` é o Linux: OpenGL 3.3, FFmpeg
+  (decodifica por CUDA / VA-API / software; exporta com h264_nvenc, senão x264) e SDL2 pra janela e som.
+  `src/posix/`: arquivos, diálogos (zenity/kdialog) e fonte (FreeType).
+- A versão Linux também compila no Windows (`build_gl.bat`) só pra teste: passou **64/64** no selftest
+  (o teste "GPU direto pro encoder" só existe no Windows), 4 rodadas seguidas, usando decodificação CUDA.
+  Também passa com decodificação só por software, que é o que o GitHub usa.
+- Dois engasgos achados e corrigidos na versão Linux: fechar o encoder NVENC (25-150 ms) e fechar um
+  decodificador CUDA (40-100 ms) agora acontecem em segundo plano.
+- Os efeitos `.hlsl` funcionam nos dois: no Linux são traduzidos pra GLSL (escreva `float3(0, 0, 0)`, não `0`).
+- **GitHub:** github.com/guilhermefelipetto/corte (MIT). O Actions compila Windows e Ubuntu 24.04 a cada
+  push, roda o selftest no Ubuntu (sem GPU: limites de tempo só informativos) e gera `corte-windows-x64.zip`
+  e `Corte-x86_64.AppImage`. Uma tag `v*` publica uma release com os dois.
+
 ## 2026-11-08, sessão 10: dia a dia + desempenho
 
 ### Dia a dia
