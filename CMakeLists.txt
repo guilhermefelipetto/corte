@@ -4,6 +4,7 @@
 #   cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 cmake_minimum_required(VERSION 3.16)
 project(corte LANGUAGES CXX)
+include(GNUInstallDirs)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,7 +24,7 @@ target_compile_definitions(corte PRIVATE CORTE_GL)
 target_compile_options(corte PRIVATE -Wall -Wno-unused-function -Wno-unused-variable -Wno-sign-compare -Wno-missing-braces)
 target_link_libraries(corte PRIVATE PkgConfig::FFMPEG PkgConfig::SDL2 PkgConfig::FREETYPE Threads::Threads ${CMAKE_DL_LIBS})
 
-install(TARGETS corte RUNTIME DESTINATION bin)
-install(DIRECTORY effects DESTINATION bin)
-install(FILES packaging/corte.desktop DESTINATION share/applications)
-install(FILES packaging/corte.png DESTINATION share/icons/hicolor/256x256/apps)
+install(TARGETS corte RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(DIRECTORY effects DESTINATION ${CMAKE_INSTALL_DATADIR}/corte)   # found as <exe>/../share/corte/effects
+install(FILES packaging/corte.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES packaging/corte.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps)

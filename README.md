@@ -69,7 +69,9 @@ float3 effect(float3 c, float2 uv) {   // c = cor do pixel, uv = posição
 Disponíveis: `srcRGB(uv)`, `srcTexel()`, `uvMin()` / `uvMax()`, `amount`, `time` (segundos desde o início
 do clipe). No Linux o mesmo arquivo é traduzido pra GLSL, então use o subconjunto comum: `float2/3/4`, `lerp`,
 `saturate`, `smoothstep`, e escreva `float3(0, 0, 0)` em vez de só `0`. No Linux a pasta é
-`~/.local/share/corte/effects`.
+`~/.local/share/corte/effects` (inclusive rodando do `build/`, então editar `effects/` do repositório não muda
+o app): os efeitos que vêm com o programa são copiados pra lá uma vez cada, quando aparecem pela primeira vez,
+e o que você editar ou apagar fica do seu jeito.
 
 ## Compilar
 

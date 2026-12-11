@@ -31,30 +31,61 @@ bool Editor::init(Gpu& g, HWND wnd, std::string& err) {
     return true;
 }
 
-// effects/ next to the exe (or one folder up: dev builds in build_*/). Where the exe's folder can't be written
-// (Linux AppImage, /usr), the shipped effects are copied once to the user's data folder and loaded from there.
+// The shipped effects: effects/ next to the exe, one folder up (dev builds in build_*/), or share/corte/effects
+// (Linux install / AppImage). On Windows they are loaded from there. Elsewhere the exe's folder can't be written,
+// so they are copied to the user's data folder and loaded from it: each shipped file is copied once, when it first
+// shows up (new effects of a new version arrive too), and never again, so edits and deletions stick.
 std::wstring effectsFolder() {
-    std::wstring shipped = exeDir() + plat::kSep + L"effects";
-    if (!plat::isDir(shipped)) {
-        std::wstring up = exeDir() + plat::kSep + L".." + plat::kSep + L"effects";
-        if (plat::isDir(up)) shipped = up;
-    }
+    const std::wstring dir = exeDir() + plat::kSep, up = L".." + std::wstring(1, plat::kSep);
+    std::wstring shipped;
+    for (const std::wstring& c : {dir + L"effects", dir + up + L"effects", dir + up + L"share" + plat::kSep + L"corte" + plat::kSep + L"effects"})
+        if (plat::isDir(c)) { shipped = c; break; }
 #ifdef _WIN32
-    return shipped;
+    return shipped.empty() ? dir + L"effects" : shipped;
 #else
     std::wstring user = plat::appDataDir() + plat::kSep + L"effects";
-    if (!plat::isDir(user)) {
-        plat::makeDir(user);
-        for (auto& f : plat::list(shipped, L".hlsl")) {
-            FILE* in = plat::open(shipped + plat::kSep + f.name, "rb");
-            FILE* out = plat::open(user + plat::kSep + f.name, "wb");
-            char buf[4096];
-            size_t n;
-            while (in && out && (n = fread(buf, 1, sizeof buf, in)) > 0) fwrite(buf, 1, n, out);
-            if (in) fclose(in);
-            if (out) fclose(out);
+    bool fresh = !plat::isDir(user);
+    if (fresh) plat::makeDir(user);
+    // names already handed out; a folder from before this list existed counts its current files as handed out
+    std::wstring listPath = user + plat::kSep + L".copiados";
+    std::vector<std::string> done;
+    if (FILE* f = plat::open(listPath, "rb")) {
+        char line[512];
+        while (fgets(line, sizeof line, f)) {
+            std::string n = line;
+            while (!n.empty() && (n.back() == '\n' || n.back() == '\r')) n.pop_back();
+            if (!n.empty()) done.push_back(n);
         }
+        fclose(f);
+    } else if (!fresh) {
+        for (auto& e : plat::list(user, L".hlsl")) done.push_back(narrow(e.name));
     }
+    bool changed = !fresh && !plat::exists(listPath);
+    if (!shipped.empty())
+        for (auto& e : plat::list(shipped, L".hlsl")) {
+            std::string n = narrow(e.name);
+            if (std::find(done.begin(), done.end(), n) != done.end()) continue;
+            std::wstring to = user + plat::kSep + e.name;
+            if (!plat::exists(to)) {
+                FILE* in = plat::open(shipped + plat::kSep + e.name, "rb");
+                FILE* out = in ? plat::open(to, "wb") : nullptr;
+                bool ok = in && out;
+                char buf[4096];
+                size_t k;
+                while (ok && (k = fread(buf, 1, sizeof buf, in)) > 0) ok = fwrite(buf, 1, k, out) == k;
+                if (in) fclose(in);
+                if (out && fclose(out) != 0) ok = false;
+                if (!ok) { plat::removeFile(to); logf("efeito %s: copia falhou", n.c_str()); continue; }
+                logf("efeito novo copiado: %s", n.c_str());
+            }
+            done.push_back(n);
+            changed = true;
+        }
+    if (changed)
+        if (FILE* f = plat::open(listPath, "wb")) {
+            for (auto& n : done) fprintf(f, "%s\n", n.c_str());
+            fclose(f);
+        }
     return user;
 #endif
 }
@@ -884,7 +915,7 @@ void Editor::drawPreview() {
     if (ui.button("<", bPrev)) seek(playhead - 1.0 / proj.fps);
     if (ui.button(" ", bPlay, true, playing, (void*)1)) togglePlay();
     if (playing && playRate != 1) {   // J/L shuttle speed next to the play button
-        char rb[16];
+        char rb[32];
         snprintf(rb, sizeof(rb), "%s %gx", playRate < 0 ? "<<" : ">>", std::fabs(playRate));
         ui.text(rb, bPlay.x - 160, by + (bh - ui.lineH()) / 2, theme::accent2);
     }
@@ -1482,7 +1513,7 @@ void Editor::drawTimeline() {
 // Right-click menu. Sections: Clipe (only over a clip) and Frame (the frame under the playhead).
 void Editor::drawContextMenu() {
     Input& in = *ui.in;
-    const float mw = 250, itemH = 26, headH = 24, pad = 5;
+    const float itemH = 26, headH = 24, pad = 5;
     const Clip* mc = menuClip ? proj.find(menuClip) : nullptr;
     bool clip = mc != nullptr;
     Media* mm = mc ? store.get(mc->mediaId) : nullptr;
@@ -1491,6 +1522,30 @@ void Editor::drawContextMenu() {
     bool speedRow = mm && mm->kind != MediaKind::Image && mc->hold <= 0;
     bool videoClip = mm && mm->hasVideo && (mc->streams & kVideo) && mm->kind != MediaKind::Image && mc->hold <= 0;
     int clipItems = 3 + (canUnlink ? 1 : 0) + (prevC ? 1 : 0) + (videoClip ? 2 : 0);
+    bool hasMk = false;
+    for (double mk : proj.markers) if (std::fabs(mk - proj.snapFrame(playhead)) < 0.5 / proj.fps) hasMk = true;
+    std::string tc = timecode(playhead, proj.fps);
+    // Labels as drawn below; the width comes from the font, which differs per system (Segoe UI, Ubuntu, Noto...)
+    struct Row { const char* label; const char* key; bool show; };
+    const Row rows[] = {
+        {"Dividir no playhead", "S", clip},
+        {"Excluir", "Del", clip},
+        {"Excluir e fechar o buraco", "Shift+Del", clip},
+        {"Congelar frame no playhead (2 s)", nullptr, videoClip},
+        {mc && mc->reverse ? "Desinverter" : "Inverter (tocar ao contrário)", nullptr, videoClip},
+        {"Separar áudio do vídeo", nullptr, canUnlink},
+        {mc && mc->xfade > 0 ? "Remover transição" : "Transição com o anterior (0,5 s)", nullptr, prevC != nullptr},
+        {"Exportar frame (PNG/JPG)...", nullptr, true},
+        {hasMk ? "Remover marcador" : "Adicionar marcador", "M", true},
+    };
+    const float keyGap = 20, chipPad = 10;
+    float mw = 250;
+    for (auto& r : rows)
+        if (r.show) mw = std::max(mw, 8 + 16 + ui.textW(r.label) + (r.key ? keyGap + ui.textW(r.key) : 0) + 10);
+    mw = std::max(mw, 24 + ui.textW("Frame") + keyGap + ui.textW(tc.c_str()));
+    const float chipLabelW = std::max(104.f, 20 + ui.textW("Velocidade") + 12), chipMinW = ui.textW("0.25") + chipPad;
+    if (speedRow) mw = std::max(mw, chipLabelW + 8 + 4 * 3 + 5 * chipMinW);
+    mw = std::ceil(mw);
     float h = pad * 2 + headH + 2 * itemH + (clip ? headH + clipItems * itemH + (speedRow ? itemH + 4 : 0) + 7 : 0);
     float x = std::min(menuX, W - mw - 4), y = std::min(menuY, H - h - 4);
     menuRect = {x, y, mw, h};
@@ -1509,7 +1564,8 @@ void Editor::drawContextMenu() {
         cy += itemH;
         bool over = enabled && ui.hovered(r);
         if (over) ui.rect(r, theme::btnHot);
-        ui.label(label, {r.x + 16, r.y, r.w - 70, r.h}, enabled ? theme::text : theme::dim);
+        float labelW = r.w - 16 - 10 - (key ? keyGap + ui.textW(key) : 0);
+        ui.label(label, {r.x + 16, r.y, labelW, r.h}, enabled ? theme::text : theme::dim);
         if (key) ui.text(key, r.r() - 10, r.y + (r.h - ui.lineH()) / 2, theme::dim, 2);
         return over && in.released[0];
     };
@@ -1526,12 +1582,12 @@ void Editor::drawContextMenu() {
         if (speedRow) {   // speed chips
             static const double sp[] = {0.25, 0.5, 1, 2, 4};
             ui.text("Velocidade", x + 20, cy + (itemH - ui.lineH()) / 2, theme::text);
-            float chipX = x + 104, chipW = (mw - 104 - 8 - 4 * 3) / 5;
+            float chipX = x + chipLabelW, chipW = (mw - chipLabelW - 8 - 4 * 3) / 5;
             for (int i = 0; i < 5; i++) {
                 Rect cr{chipX + i * (chipW + 3), cy + 2, chipW, itemH - 4};
                 bool on = std::fabs(mc->speed - sp[i]) < 1e-6, over = ui.hovered(cr);
                 ui.rect(cr, on ? theme::accent : (over ? theme::btnHot : theme::btn));
-                char l[8];
+                char l[16];
                 snprintf(l, sizeof(l), "%g", sp[i]);
                 ui.label(l, cr, on ? rgb(0x101010) : theme::text, 1);
                 if (over && in.released[0]) pick = 10 + i;
@@ -1542,11 +1598,8 @@ void Editor::drawContextMenu() {
         ui.rect({x + 8, cy, mw - 16, 1}, theme::line);
         cy += 4;
     }
-    std::string tc = timecode(playhead, proj.fps);
     header("Frame", tc.c_str());
     if (item("Exportar frame (PNG/JPG)...", nullptr, !proj.clips.empty())) pick = 4;
-    bool hasMk = false;
-    for (double mk : proj.markers) if (std::fabs(mk - proj.snapFrame(playhead)) < 0.5 / proj.fps) hasMk = true;
     if (item(hasMk ? "Remover marcador" : "Adicionar marcador", "M", true)) pick = 7;
     if (!pick) return;
     menuOpen = false;
