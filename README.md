@@ -1,10 +1,10 @@
 # Corte
 
-Editor de vídeo leve e rápido em C++, feito pra cortar e montar clipes de gameplay sem esperar e sem
-arquivos gigantes. Usa a placa de vídeo pra decodificar, compor e exportar. Roda no **Windows** (Direct3D 11 +
+Editor de vídeo leve e rápido em C++: abre na hora, não pesa a máquina e exporta arquivos pequenos.
+Usa a placa de vídeo pra decodificar, compor e exportar. Roda no **Windows** (Direct3D 11 +
 Media Foundation) e no **Linux / Ubuntu 24.04** (OpenGL + FFmpeg).
 
-Exporta em H.264 com **qualidade constante**: cada cena recebe os bits de que precisa. Um clipe que sai com
+Exporta em H.264 com **qualidade constante**: cada cena recebe os bits de que precisa. Um vídeo que sai com
 120 MB de outros editores costuma sair com a mesma cara em uma fração disso.
 
 ## Download

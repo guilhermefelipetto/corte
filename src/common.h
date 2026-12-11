@@ -18,6 +18,10 @@ using Microsoft::WRL::ComPtr;
 #endif
 
 #include <string>
+#include <cstdlib>
+#include <cctype>
+#include <cwchar>
+#include <cwctype>
 #include <vector>
 #include <memory>
 #include <cstdint>
@@ -36,6 +40,8 @@ using Microsoft::WRL::ComPtr;
 #ifndef _WIN32
 // The few Win32 names the shared code uses, so it compiles unchanged on Linux.
 using HWND = void*;
+// Linux paths are case-sensitive: the "same file" check is an exact compare there
+inline int _wcsicmp(const wchar_t* a, const wchar_t* b) { return wcscmp(a, b); }
 inline void Sleep(unsigned ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 // Virtual-key codes (same values as Windows); the SDL front end translates key events into these.
 enum : int {

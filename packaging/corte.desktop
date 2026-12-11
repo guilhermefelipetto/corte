@@ -8,4 +8,4 @@ Icon=corte
 Terminal=false
 Categories=AudioVideo;Video;AudioVideoEditing;
 MimeType=video/mp4;video/x-matroska;video/quicktime;video/webm;
-Keywords=video;editor;cut;gameplay;
+Keywords=video;editor;cut;trim;timeline;
