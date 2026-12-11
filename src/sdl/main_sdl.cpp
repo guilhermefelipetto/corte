@@ -1,7 +1,9 @@
 // Entry point of the GL build (Linux; also builds on Windows for testing): SDL2 window, input, main loop.
 #include "../editor.h"
 #include "gl.h"
-#include <SDL_syswm.h>
+#ifdef _WIN32
+#include <SDL_syswm.h>   // (on Linux it drags in X11, whose Font/Cursor types clash with ours)
+#endif
 
 int selftest(const std::wstring& mediaDir, const std::wstring& outDir);
 int bench(const std::wstring& video, const std::wstring& outDir, bool exportOnly);
